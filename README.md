@@ -162,6 +162,26 @@ questions this was built for) · [PRODUCTION_READINESS.md](PRODUCTION_READINESS.
 (architecture-to-operations checklist) · [RUNBOOK.md](RUNBOOK.md) (what to
 do when a metric looks wrong) · [deploy/](deploy/) (Docker Compose / systemd).
 
+## Company ownership research (Python tool)
+
+`tools/ownership_research` turns a spreadsheet of company names into ownership data (former name, parent, public,
+private or government status, exchange and ticker, for the company and its parent), 25 companies per batch. This
+repository's Go binaries do the evidence gathering: `bin/harvester` runs the searches and `bin/crawl` fetches pages,
+with robots.txt obeyed, per-host rate limits and cool-downs instead of bypassing blocks. Wikidata supplies listings
+and parents, and a model (or the key-free `--extractor rules` fallback) extracts the answers from that evidence.
+Unsupported cells stay blank, and uncertain rows are flagged on a `Research Notes` sheet.
+
+```bash
+python -m tools.ownership_research run --input companies.xlsx --output researched.xlsx
+```
+
+Usage, the immediate vs ultimate parent option, resume behaviour and a measured 40-company benchmark are in
+[`tools/ownership_research/README.md`](tools/ownership_research/README.md). An anonymized example of the output
+workbook is in [`docs/examples/sample_output_anonymized.xlsx`](docs/examples/sample_output_anonymized.xlsx).
+
+The Tavily client in `internal/fetcher` now also sends the key as a Bearer header and accepts the placeholder
+`proxy-injected` for environments where a proxy injects the real key.
+
 ## Why this exists
 
 The operating target is **1 million queries/day at initial launch**,
