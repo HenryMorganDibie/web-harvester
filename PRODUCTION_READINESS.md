@@ -210,8 +210,10 @@ The third-party provider path has moved beyond fixture-only verification: a
 bounded live integration run on 22 October 2026 completed 8/8 queries, fetched
 22/30 attempted source pages through the configured proxy, compared results
 with 4,506 existing Deal Intelligence records and generated a review artifact.
-That is integration evidence, not production history or sustained-volume proof;
-the run was review-only and made no production database writes.
+That run was integration evidence, not sustained-volume proof; it was
+review-only and made no production database writes. `cmd/crawl` has since been
+running on schedules for the live Deal Intelligence app (see the README's
+"Production use" section); this repository holds no run counts for it.
 
 The anyIP proxy benchmark also recorded live, workload-specific results:
 residential state targeting matched 98.2%, mobile state targeting matched
@@ -220,8 +222,8 @@ renewed every 15 requests returned 100% usable responses on the tested
 protected-page workload. Long-lived sticky sessions performed materially worse,
 and mobile IP geolocation does not guarantee physical state. See the README
 benchmark tables and runbook for methodology and caveats. No number in this
-repository claims sustained production operating history; see the README's
-top summary.
+repository claims sustained production volume; see the README's top summary and
+"Production use" section.
 
 ## 18. Job submission API
 

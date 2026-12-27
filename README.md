@@ -146,8 +146,8 @@ review artifact.
 Web Harvester, search results were collected, source pages were fetched through
 the configured proxy, and the resulting discovery set was compared with
 Deal Intelligence's visible canonical dataset. The automated workflow and
-regression checks passed, and a review artifact was generated. The run was
-review-only and made no production database writes.
+regression checks passed, and a review artifact was generated. The pilot run was
+review-only and made no production database writes; later production use is described below.
 
 This is a bounded integration validation, not a claim of comprehensive market
 coverage or analyst-verified deal discovery. It verifies that the third-party
@@ -181,6 +181,22 @@ workbook is in [`docs/examples/sample_output_anonymized.xlsx`](docs/examples/sam
 
 The Tavily client in `internal/fetcher` now also sends the key as a Bearer header and accepts the placeholder
 `proxy-injected` for environments where a proxy injects the real key.
+
+## Production use: Deal Intelligence
+
+Beyond the October 2026 pilot above, `cmd/crawl` runs on a recurring schedule inside
+[deal-intelligence-agent](https://github.com/HenryMorganDibie/deal-intelligence-agent), which serves the live
+[Deal Intelligence](https://deal-intelligence.app) app and writes to its production database. Two scheduled GitHub
+Actions workflows there check out this repository, build `cmd/crawl` and run it:
+
+| Job | Schedule | What the crawler reads |
+|---|---|---|
+| `company-web-enrichment` | every 3 hours | About, leadership, governance and subsidiary pages of queued company websites (at most 16 pages per site, one page every two seconds per site) |
+| `scheduled-api-jobs` (election news) | hourly | Full articles of newly ingested stories from Nigerian news outlets |
+
+Extracted facts are only kept when they can be found on the page they cite. This is evidence from that repository's
+workflow files and code. Run counts, uptime and error rates are not recorded in this repository, so no
+sustained-volume figure is claimed here.
 
 ## Why this exists
 
