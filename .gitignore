@@ -13,3 +13,4 @@ runs/
 *_researched.xlsx
 __pycache__/
 .pytest_cache/
+out/

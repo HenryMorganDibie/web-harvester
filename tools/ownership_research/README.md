@@ -29,7 +29,7 @@ not parents. Only `P749` (parent organization) is used.
 ## Run
 
     pip install -r tools/ownership_research/requirements.txt
-    export ANTHROPIC_API_KEY=...   TAVILY_API_KEY=...
+    export ANTHROPIC_API_KEY=...   TAVILY_API_KEY=...   # in the managed sandbox the proxy injects the real Tavily key: TAVILY_API_KEY=proxy-injected
     python -m tools.ownership_research estimate --input companies.xlsx
     python -m tools.ownership_research run --input companies.xlsx --output done.xlsx --limit 24
     python -m tools.ownership_research run --input companies.xlsx --output done.xlsx
