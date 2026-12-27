@@ -92,7 +92,10 @@ def reconcile(rec: Record, name: str, ev: Evidence) -> Record:
         if wd_parent:
             if not rec.parent_name:
                 rec.parent_name = wd_parent["name"]
-                flags.append("filled_from_wikidata_parent")
+                flags.append("filled_from_wikidata_parent" if wd_parent.get("via") != "P127"
+                             else "filled_from_wikidata_owned_by")
+                if wd_parent.get("via") == "P127":
+                    rec.confidence = min(rec.confidence, 0.75)
             elif not _same_entity(rec.parent_name, wd_parent["name"]):
                 flags.append("wikidata_parent_conflict")
                 rec.confidence = min(rec.confidence, 0.5)

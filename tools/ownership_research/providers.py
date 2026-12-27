@@ -95,7 +95,12 @@ def _request_json(client: httpx.Client, method: str, url: str, *, retries: int =
 # --------------------------------------------------------------------------- #
 # Wikidata: structured, free, no key. Authoritative for listings and parents.  #
 # --------------------------------------------------------------------------- #
-_ORG_PROPS = ("P856", "P159", "P452", "P414", "P749", "P127", "P112", "P1128", "P571", "P17", "P3320")
+# Strong organization signals only. Inception (P571), country (P17) and board member (P3320)
+# are shared by products, vehicles and places, so they must not qualify an entity on their own.
+_ORG_PROPS = ("P856", "P159", "P452", "P414", "P749", "P112", "P1128", "P249")
+# Entities of these classes are never the company we are looking for.
+_NON_ORG_CLASSES = {"Q5", "Q3231690", "Q42889", "Q1420", "Q2424752", "Q431289", "Q7889", "Q3305213",
+                    "Q11424", "Q7725634", "Q482994", "Q134556", "Q571", "Q95074", "Q486972", "Q515"}
 _PUBLIC_CLASSES = {"Q891723", "Q4830453", "Q6881511"}          # public company, business, enterprise (weak)
 _STATE_CLASSES = {"Q270791", "Q327333", "Q2659904", "Q7210356", "Q1752346", "Q15911314"}
 
@@ -117,13 +122,15 @@ class WikidataProvider:
     def _entities(self, ids: list[str], props: str) -> dict:
         out: dict = {}
         for i in range(0, len(ids), 40):
-            data = self._get(action="wbgetentities", ids="|".join(ids[i:i + 40]), props=props, languages="en")
+            data = self._get(action="wbgetentities", ids="|".join(ids[i:i + 40]), props=props, languages="en|mul")
             out.update((data or {}).get("entities", {}))
         return out
 
     @staticmethod
     def _label(entity: dict) -> str:
-        return (entity.get("labels", {}).get("en") or {}).get("value", "")
+        labels = entity.get("labels", {})
+        # Wikidata now stores many brand names once under the language-neutral "mul" key.
+        return (labels.get("en") or labels.get("mul") or {}).get("value", "")
 
     @staticmethod
     def _current(claims: list[dict]) -> list[dict]:
@@ -182,7 +189,8 @@ class WikidataProvider:
             labels = [self._label(ent)] + [a["value"] for a in ent.get("aliases", {}).get("en", [])]
             sim = max((name_similarity(name, l) for l in labels if l), default=0.0)
             org_claims = sum(1 for p in _ORG_PROPS if p in ent.get("claims", {}))
-            if sim >= self.min_similarity and org_claims:
+            classes = {self._qid(c) for c in ent.get("claims", {}).get("P31", [])}
+            if sim >= self.min_similarity and org_claims and not classes & _NON_ORG_CLASSES:
                 scored.append((sim, org_claims, qid, ent))
         if not scored:
             return None
@@ -190,10 +198,15 @@ class WikidataProvider:
         _, _, qid, ent = scored[0]
         claims = ent.get("claims", {})
 
-        # P749 (parent organization) only. P127 (owned by) lists shareholders such as
-        # index funds and founders, which are not parents; it is deliberately ignored.
+        # P749 (parent organization) is the primary source. P127 (owned by) also lists shareholders such
+        # as index funds and founders, so it is only a fallback for an unlisted entity with no P749, and
+        # owners are kept later only if they are themselves listed or state-owned organizations.
         parent_ids = [q for c in self._current(claims.get("P749", [])) if (q := self._qid(c))]
-        parent_ids = list(dict.fromkeys(parent_ids))[:3]
+        via = "P749"
+        if not parent_ids and not self._current(claims.get("P414", [])):
+            parent_ids = [q for c in self._current(claims.get("P127", [])) if (q := self._qid(c))]
+            via = "P127"
+        parent_ids = list(dict.fromkeys(parent_ids))[:6 if via == "P127" else 3]
         exch_ids = [q for c in self._current(claims.get("P414", [])) if (q := self._qid(c))]
         refs = self._entities(list(dict.fromkeys(parent_ids + exch_ids)), "labels|claims|descriptions") if (parent_ids or exch_ids) else {}
         labels = {k: self._label(v) for k, v in refs.items()}
@@ -208,8 +221,10 @@ class WikidataProvider:
                 p_labels.update({k: self._label(v) for k, v in self._entities(missing, "labels").items()})
             parents.append({
                 "name": labels.get(pid, pid), "qid": pid, "url": f"https://www.wikidata.org/wiki/{pid}",
-                "kind": self._kind(pe), "listings": self._listings(pe, p_labels),
+                "kind": self._kind(pe), "listings": self._listings(pe, p_labels), "via": via,
             })
+        if via == "P127":  # drop founders, funds without listings and other non-organization owners
+            parents = [p for p in parents if p["listings"] or p["kind"] == "Government"][:2]
         former = [c["mainsnak"]["datavalue"]["value"]["text"]
                   for c in claims.get("P1448", []) if "P582" in c.get("qualifiers", {})
                   and isinstance(c.get("mainsnak", {}).get("datavalue", {}).get("value"), dict)]

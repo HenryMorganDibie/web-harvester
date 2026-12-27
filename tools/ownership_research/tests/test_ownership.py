@@ -153,6 +153,39 @@ class ExtractorHttpTests(unittest.TestCase):
         self.assertEqual(ex.usage["calls"], 1)
 
 
+class WikidataFilterTests(unittest.TestCase):
+    @staticmethod
+    def _ent(label, props, classes=()):
+        claims = {p: [{"mainsnak": {"datavalue": {"value": "x"}}}] for p in props}
+        if classes:
+            claims["P31"] = [{"mainsnak": {"datavalue": {"value": {"id": c}}}} for c in classes]
+        return {"labels": {"en": {"value": label}}, "claims": claims, "aliases": {}, "descriptions": {}}
+
+    def lookup_with(self, entities, name="Mini Cooper"):
+        from tools.ownership_research.providers import WikidataProvider
+        w = WikidataProvider(min_interval=0)
+        w._get = lambda **kw: {"search": [{"id": q} for q in entities]} if kw["action"] == "wbsearchentities" else None
+        w._entities = lambda ids, props: {q: entities[q] for q in ids if q in entities}
+        return w.lookup(name)
+
+    def test_car_model_with_inception_and_country_is_rejected(self):
+        ents = {"Q1": self._ent("Mini Cooper", ["P571", "P17"], ["Q3231690"])}
+        self.assertIsNone(self.lookup_with(ents))
+
+    def test_non_org_class_rejected_even_with_org_property(self):
+        ents = {"Q1": self._ent("Mini Cooper", ["P856"], ["Q3231690"])}
+        self.assertIsNone(self.lookup_with(ents))
+
+    def test_mul_label_is_used_when_english_label_is_absent(self):
+        ent = self._ent("x", ["P856", "P112"])
+        ent["labels"] = {"mul": {"value": "Instagram"}}
+        self.assertEqual(self.lookup_with({"Q9": ent}, "Instagram")["label"], "Instagram")
+
+    def test_real_company_still_accepted(self):
+        ents = {"Q2": self._ent("Mini Cooper", ["P159", "P856"], ["Q4830453"])}
+        self.assertEqual(self.lookup_with(ents)["qid"], "Q2")
+
+
 class ClientLayoutTests(unittest.TestCase):
     """Header layout of the client's FM_Companies_to_Research sample file."""
 
