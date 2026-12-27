@@ -333,3 +333,90 @@ class EndToEndTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RulesExtractorTests(unittest.TestCase):
+    def ev(self, text, url="https://reg.example/x", wd=None):
+        return Evidence(wikidata=wd, snippets=[{"title": "", "url": url, "content": text}])
+
+    def test_danish_registry_parent_statement(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        r = extract_one("Jemo-Pharm A/S", self.ev("JEMO-PHARM A/S er en del af et koncern. Moderselskabet er THE WHOLE COMPANY A/S. Kilde: CVR"))
+        self.assertEqual(r["parent_name"], "THE WHOLE COMPANY A/S")
+
+    def test_text_about_other_companies_is_ignored(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        r = extract_one("Acme Pharma", self.ev("Globex is a wholly owned subsidiary of Initech Corp. Acme Pharma sells widgets."))
+        self.assertNotIn("parent_name", r)
+
+    def test_unlisted_marker_and_legal_form(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        self.assertEqual(extract_one("Vinci Farma SA", self.ev("VINCI FARMA SA Cotiza en Bolsa NO"))["company_type"], "Private")
+        self.assertEqual(extract_one("Plantasia GmbH", Evidence())["company_type"], "Private")
+        self.assertNotIn("company_type", extract_one("Fako Ilaclari A.S.", Evidence()))
+
+    def test_wikidata_listing_and_parent_are_used(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        wd = {**WD_META, "parents": [{"name": "Parent Co", "url": "https://www.wikidata.org/wiki/Q1", "kind": "", "listings": []}]}
+        r = extract_one("Meta Platforms", self.ev("x", wd=wd))
+        self.assertEqual((r["company_type"], r["parent_name"]), ("Public", "Parent Co"))
+
+    def test_self_reference_is_not_a_parent(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        r = extract_one("Acme Pharma", self.ev("Acme Pharma is a subsidiary of Acme Pharma Holdings."))
+        self.assertNotIn("parent_name", r)
+
+
+class ListingPatternTests(unittest.TestCase):
+    def test_listing_statements_across_formats(self):
+        from tools.ownership_research.rules_extractor import listing_from_text
+        cases = [
+            ("Apple Inc", "Apple Inc. common stock trades on the NASDAQ exchange under the ticker symbol AAPL.", ("NASDAQ", "AAPL")),
+            ("Meta Platforms", "Meta Platforms, Inc. (Nasdaq: META) today announced results", ("NASDAQ", "META")),
+            ("Samsung Electronics", "Samsung Electronics Co. is listed on the Korea Exchange (KRX: 005930).", ("KRX", "005930")),
+        ]
+        for name, text, want in cases:
+            ex, tk, _ = listing_from_text(name, [{"title": "", "url": "https://u/" + name, "content": text}])
+            self.assertEqual((ex[0], tk[0]), want, name)
+
+    def test_ticker_about_another_company_is_ignored(self):
+        from tools.ownership_research.rules_extractor import listing_from_text
+        text = "Acme Widgets is a small shop. " + "x " * 200 + "Globex Corp (NYSE: GBX) announced."
+        self.assertEqual(listing_from_text("Acme Widgets", [{"title": "", "url": "u", "content": text}])[1], [])
+
+    def test_government_ownership_and_no_false_private(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        ev = Evidence(snippets=[{"title": "", "url": "u", "content": "Amtrak is owned by the federal government, which holds all stock."}])
+        self.assertEqual(extract_one("Amtrak", ev)["company_type"], "Government")
+        ev = Evidence(snippets=[{"title": "", "url": "u", "content": "Samsung Electronics makes phones. Some brands are a private company elsewhere."}])
+        self.assertNotIn("company_type", extract_one("Samsung Electronics", ev))
+
+
+class PrecisionGuardTests(unittest.TestCase):
+    def test_longer_company_name_is_not_the_same_entity(self):
+        from tools.ownership_research.rules_extractor import listing_from_text
+        ev = [{"title": "", "url": "u", "content": "Mars Acquisition Corp. (NASDAQ: MARX) is a blank-check company."}]
+        self.assertEqual(listing_from_text("Mars Incorporated", ev)[1], [])
+        self.assertEqual(listing_from_text("Mars Acquisition Corp", ev)[1], ["MARX"])
+
+    def test_parent_ticker_is_not_the_subsidiary_ticker(self):
+        from tools.ownership_research.rules_extractor import extract_one
+        ev = Evidence(snippets=[{"title": "", "url": "u", "content":
+                                 "LinkedIn is a wholly-owned subsidiary of Microsoft. LinkedIn stock: NASDAQ: MSFT"}])
+        r = extract_one("LinkedIn", ev)
+        self.assertEqual(r["parent_name"], "Microsoft")
+        self.assertNotIn("ticker", r)                    # the parent's ticker is not claimed for the subsidiary
+        self.assertEqual(r["company_type"], "Private")
+        self.assertLessEqual(r["confidence"], 0.55)      # inferred, so routed to review
+
+    def test_pipeline_clears_ticker_that_belongs_to_the_parent(self):
+        from tools.ownership_research.pipeline import Pipeline, Config
+        rec = normalize_record({"company_type": "Public", "exchange": "NASDAQ", "ticker": "MSFT", "parent_name": "Microsoft",
+                                "confidence": 0.5}, "LinkedIn")
+
+        class S:
+            def search_many(self, qs):
+                return {q: [{"title": "", "url": "https://u/m", "content": "Microsoft Corporation (NASDAQ: MSFT) reported"}] for q in qs}
+        p = Pipeline(Config(), None, S(), None, Path(tempfile.mkdtemp()), log=lambda *_: None)
+        p.probe_parents({1: rec})
+        self.assertEqual((rec.company_type, rec.ticker, rec.parent_ticker, rec.parent_type), ("Private", "", "MSFT", "Public"))

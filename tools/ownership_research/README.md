@@ -49,3 +49,33 @@ Wikidata pacing. Everything else is parallel across `--workers`.
 ## Tests
 
     python -m pytest tools/ownership_research/tests
+
+## Key-free mode and benchmark
+
+`--extractor rules` runs the whole evidence pipeline (cmd/harvester search, cmd/crawl page fetches, Wikidata) with a
+deterministic extractor instead of the model. It is a fallback and a regression baseline, not a replacement: it only
+claims what a document states next to the company's own name, caps confidence at 0.7, and routes everything else to
+the `Research Notes` review sheet.
+
+```
+TAVILY_API_KEY=... python -m tools.ownership_research.benchmark.run_benchmark --extractor rules --no-wikidata
+```
+
+Measured on 40 well-known companies with hand-checked answers (`benchmark/known_companies.csv`; 24 brands with a
+parent, 16 standalone), live Tavily through `cmd/harvester`, no Wikidata, no model, about 1.2 s per company:
+
+| field | correct |
+|---|---|
+| parent name | 24/24 |
+| company status | 31/40 |
+| company ticker | 7/9 |
+| parent status | 18/24 |
+| parent ticker | 16/23 |
+
+Rows shipped without review (confidence >= 0.6): 2 of 40, none wrong. The other rows are flagged for review, and
+10 of 40 contain at least one wrong, non-blank cell. Known weak spots: brand pages that mention a parent's ticker
+near the brand name (Pixar, Marvel, Fitbit), and companies with several share classes (Toyota, Alibaba). Use the model
+extractor (`--extractor model`) for production runs; the benchmark can be repeated with `--extractor model` to compare.
+
+On the 24-row client sample the rules mode agrees with the manually reviewed workbook on 13 of 23 statuses and 4 of 9
+parents; it is conservative, so most of the gap is blanks rather than wrong answers.

@@ -27,6 +27,7 @@ class Config:
     searches_per_company: int = 1
     verify_parents: bool = True
     pages_per_company: int = 2          # pages fetched with cmd/crawl per company (0 disables)
+    probe_parents: bool = True          # second hop: search each parent's own listing with cmd/harvester
 
 
 def _atomic_write(path: Path, payload: dict) -> None:
@@ -199,6 +200,32 @@ class Pipeline:
                                 s["content"] = pages[u]["content"]
         return evidence
 
+    def probe_parents(self, records: dict[int, Record]) -> None:
+        """Second hop through the harvester: one search per distinct parent, shared by all rows in the batch."""
+        from .rules_extractor import listing_from_text
+        parents = {r.parent_name for r in records.values() if r.parent_name and not r.parent_ticker}
+        if not parents:
+            return
+        queries = {p: f'"{p}" stock exchange ticker symbol listed shares' for p in parents}
+        found = self.search.search_many(list(queries.values()))
+        probe = {p: listing_from_text(p, found.get(q, []), strict_entity=False) for p, q in queries.items()}
+        for rec in records.values():
+            exch, tick, urls = probe.get(rec.parent_name, ([], [], []))
+            if not tick:
+                continue
+            if rec.ticker and {t.upper() for t in tick} & {t.strip().upper() for t in rec.ticker.split(";")}:
+                # the "company" ticker is really the parent's: this is an unlisted subsidiary
+                rec.company_type, rec.exchange, rec.ticker = "Private", "", ""
+                rec.flags.append("company_ticker_was_parents_cleared")
+            if rec.parent_type in ("", "Public"):
+                rec.parent_type = "Public"
+                rec.parent_exchange, rec.parent_ticker = "; ".join(dict.fromkeys(exch)), "; ".join(tick)
+                rec.sources = list(dict.fromkeys([*rec.sources, *urls]))
+                rec.flags.append("parent_listing_from_harvester_probe")
+            else:
+                rec.flags.append("parent_type_conflict_with_probe")
+                rec.confidence = min(rec.confidence, 0.5)
+
     # -- one batch --------------------------------------------------------- #
     def process_batch(self, index: int, batch: list[Company]) -> dict:
         if hasattr(self.search, "search_many"):
@@ -210,7 +237,7 @@ class Pipeline:
         missing = [it for it in items if it[0] not in raw]
         if missing:  # one retry for whatever the batch response omitted
             raw.update(self.extractor.extract(missing))
-        records = {}
+        records, objs = {}, {}
         for c in batch:
             data = raw.get(c.row)
             if data is None:
@@ -220,7 +247,11 @@ class Pipeline:
                 if self.cfg.verify_parents:
                     rec = verify_parent(rec, self.wiki)
                 rec = normalize_record(rec.as_dict(), c.name)  # re-apply consistency rules after enrichment
-            records[str(c.row)] = rec.as_dict()
+            objs[c.row] = rec
+        if self.cfg.probe_parents and hasattr(self.search, "search_many"):
+            self.probe_parents(objs)
+            objs = {row: normalize_record(r.as_dict(), next(c.name for c in batch if c.row == row)) for row, r in objs.items()}
+        records = {str(row): r.as_dict() for row, r in objs.items()}
         return {"index": index, "rows": [c.row for c in batch], "records": records}
 
     # -- whole run --------------------------------------------------------- #

@@ -101,7 +101,8 @@ class HarvesterSearch:
 class HarvesterCrawler:
     """Fetch single pages (depth 0) with cmd/crawl and return ownership-relevant excerpts."""
 
-    def __init__(self, concurrency: int = 4, timeout: int = 900, render: str = "http"):
+    def __init__(self, concurrency: int = 8, timeout: int = 150, render: str = "http", log=print):
+        self.log = log
         self.exe, self.concurrency, self.timeout, self.render = ensure_binary("crawl"), concurrency, timeout, render
 
     def fetch_many(self, urls: list[str]) -> dict[str, dict]:
@@ -112,13 +113,18 @@ class HarvesterCrawler:
             cfg = _write_config(tmp, "crawl.yaml", {
                 "user_agent": "Mozilla/5.0 (compatible; web-harvester/0.1; +https://github.com/HenryMorganDibie/web-harvester)",
                 "robots_agent": "web-harvester", "concurrency": self.concurrency, "max_retries": 1,
-                "request_timeout": "20s", "rate_per_host_rps": 1, "rate_burst": 1, "adaptive_rate": True,
-                "proxies": [], "sink_backend": "jsonl", "output_path": "-", "report_interval": "1h", "targets": []})
-            proc = subprocess.run([str(self.exe), "-config", cfg, "-url", ",".join(urls), "-depth", "0",
-                                   "-max-pages", str(len(urls)), "-render", self.render, "-i-have-reviewed-tos"],
-                                  capture_output=True, text=True, timeout=self.timeout, cwd=REPO_ROOT)
+                "request_timeout": "15s", "rate_per_host_rps": 1, "rate_burst": 1, "adaptive_rate": True,
+                "proxy_ban_cooldown": "3s", "proxy_ban_cooldown_max": "15s", "max_proxy_wait": "20s", "proxies": [], "sink_backend": "jsonl", "output_path": "-", "report_interval": "1h", "targets": []})
+            cmd = [str(self.exe), "-config", cfg, "-url", ",".join(urls), "-depth", "0",
+                   "-max-pages", str(len(urls)), "-render", self.render, "-i-have-reviewed-tos"]
+            try:
+                stdout = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout, cwd=REPO_ROOT).stdout
+            except subprocess.TimeoutExpired as exc:   # a slow or blocking host must not stall the batch: keep finished pages
+                raw = exc.stdout or b""
+                stdout = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+                self.log(f"  WARNING crawler: stopped after {self.timeout}s, keeping {stdout.count(chr(10))} fetched pages of {len(urls)}")
         pages: dict[str, dict] = {}
-        for line in proc.stdout.splitlines():
+        for line in stdout.splitlines():
             try:
                 rec = json.loads(line)
             except ValueError:

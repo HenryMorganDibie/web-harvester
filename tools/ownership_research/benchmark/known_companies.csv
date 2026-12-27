@@ -1,0 +1,41 @@
+company,country,parent_contains,parent_type,parent_ticker,company_type,ticker
+Instagram,United States,Meta,Public,META,Private,
+WhatsApp,United States,Meta,Public,META,Private,
+YouTube,United States,Alphabet,Public,GOOGL,Private,
+LinkedIn,United States,Microsoft,Public,MSFT,Private,
+GitHub,United States,Microsoft,Public,MSFT,Private,
+Mojang Studios,Sweden,Microsoft,Public,MSFT,Private,
+Whole Foods Market,United States,Amazon,Public,AMZN,Private,
+Zappos,United States,Amazon,Public,AMZN,Private,
+Twitch,United States,Amazon,Public,AMZN,Private,
+Pixar,United States,Disney,Public,DIS,Private,
+Marvel Entertainment,United States,Disney,Public,DIS,Private,
+Lucasfilm,United States,Disney,Public,DIS,Private,
+Waymo,United States,Alphabet,Public,GOOGL,Private,
+Fitbit,United States,Alphabet,Public,GOOGL,Private,
+Audi,Germany,Volkswagen,Public,VOW3,Private,
+Lamborghini,Italy,Volkswagen,Public,VOW3,Private,
+Bentley Motors,United Kingdom,Volkswagen,Public,VOW3,Private,
+Jaguar Land Rover,United Kingdom,Tata Motors,Public,TATAMOTORS,Private,
+Gillette,United States,Procter,Public,PG,Private,
+Duracell,United States,Berkshire,Public,BRK,Private,
+Cadbury,United Kingdom,Mondelez,Public,MDLZ,Private,
+Ben & Jerry's,United States,Magnum,Public,,Private,
+Skype,Luxembourg,Microsoft,Public,MSFT,Private,
+Beats Electronics,United States,Apple,Public,AAPL,Private,
+Tesla Inc,United States,,,,Public,TSLA
+Nvidia,United States,,,,Public,NVDA
+Apple Inc,United States,,,,Public,AAPL
+Toyota Motor Corporation,Japan,,,,Public,7203
+Shell plc,United Kingdom,,,,Public,SHEL
+Siemens AG,Germany,,,,Public,SIE
+Nestle SA,Switzerland,,,,Public,NESN
+Samsung Electronics,South Korea,,,,Public,005930
+Alibaba Group,China,,,,Public,BABA
+Deutsche Bahn,Germany,,,,Government,
+Amtrak,United States,,,,Government,
+Cleveland Clinic,United States,,,,Private,
+IKEA,Sweden,,,,Private,
+Mars Incorporated,United States,,,,Private,
+Bosch Group,Germany,,,,Private,
+Cargill,United States,,,,Private,

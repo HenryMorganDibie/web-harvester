@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .pipeline import Config, Pipeline
 from .harvester_engine import HarvesterCrawler, HarvesterSearch
+from .rules_extractor import RulesExtractor
 from .providers import AnthropicExtractor, NoSearch, TavilySearch, WikidataProvider
 from .xlsx_io import read_input, write_output
 
@@ -55,8 +56,9 @@ def cmd_run(args) -> int:
     cfg = Config(batch_size=args.batch_size, workers=args.workers, parent_level=args.parent_level,
                  model=args.model, searches_per_company=args.searches, verify_parents=not args.no_parent_verify)
     key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        raise SystemExit("ANTHROPIC_API_KEY is required for `run` (use `export` to rebuild from checkpoints).")
+    if args.extractor == "model" and not key:
+        raise SystemExit("ANTHROPIC_API_KEY is required for --extractor model. Use --extractor rules to run without a model key.")
+    extractor = AnthropicExtractor(key, args.model, args.parent_level) if args.extractor == "model" else RulesExtractor()
     tavily_key = os.environ.get("TAVILY_API_KEY")
     crawler = None
     if args.engine == "harvester" and tavily_key:
@@ -67,13 +69,13 @@ def cmd_run(args) -> int:
     if not tavily_key:
         print("warning: TAVILY_API_KEY not set; using Wikidata + model knowledge only (lower coverage)", file=sys.stderr)
     wiki = None if args.no_wikidata else WikidataProvider()
-    pipe = Pipeline(cfg, AnthropicExtractor(key, args.model, args.parent_level), search, wiki, work,
+    pipe = Pipeline(cfg, extractor, search, wiki, work,
                     log=lambda m: print(m, flush=True), crawler=crawler)
     pipe.prepare(inp, force=args.force)
     results = pipe.run(sheet.companies, limit=args.limit)
     summary = write_output(sheet, results, out)
     print(f"wrote {out}: {summary['researched']}/{summary['total']} researched, {summary['flagged']} flagged for review")
-    print(f"model usage: {pipe.extractor.usage}")
+    print(f"extractor usage: {pipe.extractor.usage}")
     return 0
 
 
@@ -115,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="research every company, checkpointing each batch")
     _add_common(run)
     run.add_argument("--workers", type=int, default=4, help="parallel batches (default 4)")
+    run.add_argument("--extractor", choices=("model", "rules"), default="model",
+                     help="model = Anthropic (default); rules = key-free pattern extractor, high precision, lower recall")
     run.add_argument("--engine", choices=("harvester", "python"), default="harvester",
                      help="harvester = this repo's cmd/harvester + cmd/crawl (default); python = direct Tavily client")
     run.add_argument("--pages", type=int, default=2, help="pages fetched per company with cmd/crawl (0 = none)")
