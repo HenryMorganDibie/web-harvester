@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Real Redis and PostgreSQL, so the store and pipeline integration tests
     # run instead of skipping.
     services:
