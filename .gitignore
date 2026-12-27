@@ -8,3 +8,8 @@ pages.jsonl
 capture.yaml
 runs/
 *.summary.json
+
+*.work/
+*_researched.xlsx
+__pycache__/
+.pytest_cache/
