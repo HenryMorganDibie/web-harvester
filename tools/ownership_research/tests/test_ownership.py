@@ -60,6 +60,7 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(normalize_exchange("New York Stock Exchange"), "NYSE")
         self.assertEqual(normalize_exchange("NASDAQ Global Select"), "NASDAQ")
         self.assertEqual(normalize_exchange("Weird Bourse"), "Weird Bourse")
+        self.assertEqual(normalize_exchange("Cyprus Stock Exchange"), "Cyprus Stock Exchange")
         self.assertEqual(normalize_ticker("NASDAQ: aapl"), "AAPL")
         self.assertEqual(normalize_ticker("not a ticker!!"), "")
 
@@ -184,6 +185,45 @@ class WikidataFilterTests(unittest.TestCase):
     def test_real_company_still_accepted(self):
         ents = {"Q2": self._ent("Mini Cooper", ["P159", "P856"], ["Q4830453"])}
         self.assertEqual(self.lookup_with(ents)["qid"], "Q2")
+
+
+class GoToolsGatherTests(unittest.TestCase):
+    def test_gather_batch_uses_search_many_and_crawler_excerpts(self):
+        from tools.ownership_research.xlsx_io import Company
+        calls = {}
+
+        class Search:
+            def search_many(self, queries):
+                calls["queries"] = queries
+                return {q: [{"title": "reg", "url": "https://reg.example/x", "content": "short"}] for q in queries}
+
+        class Crawler:
+            def fetch_many(self, urls):
+                calls["urls"] = urls
+                return {"https://reg.example/x": {"title": "reg", "content": "Moderselskabet er THE WHOLE COMPANY A/S"},
+                        "https://own.example": {"title": "own", "content": "About us"}}
+
+        batch = [Company(2, "Jemo-Pharm A/S", {"Country": "Denmark", "Website": "own.example"})]
+        p = Pipeline(Config(pages_per_company=2), None, Search(), None, Path(tempfile.mkdtemp()), log=lambda *_: None, crawler=Crawler())
+        ev = p.gather_batch(batch)[2]
+        self.assertIn("Denmark", calls["queries"][0])
+        self.assertEqual(calls["urls"], ["https://own.example", "https://reg.example/x"])
+        by_url = {s["url"]: s["content"] for s in ev.snippets}
+        self.assertIn("Moderselskabet", by_url["https://reg.example/x"])   # crawled text replaced the snippet
+        self.assertIn("https://own.example", by_url)
+
+    def test_missing_key_fails_loudly_instead_of_returning_empty_evidence(self):
+        import os
+        from unittest import mock
+        from tools.ownership_research.harvester_engine import HarvesterSearch
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                HarvesterSearch()
+
+    def test_excerpt_prefers_ownership_passages(self):
+        from tools.ownership_research.harvester_engine import excerpt
+        text = "Cookie banner " * 200 + " JEMO er en del af koncern. Moderselskabet er THE WHOLE COMPANY A/S. " + "Footer " * 200
+        self.assertIn("Moderselskabet er THE WHOLE COMPANY", excerpt(text, 500))
 
 
 class ClientLayoutTests(unittest.TestCase):

@@ -104,6 +104,7 @@ _EXCHANGES = {
     "BVC": ["bvc", "bolsa de valores de colombia", "colombia stock exchange"],
     "BCBA": ["bcba", "bolsa de comercio de buenos aires", "buenos aires stock exchange"],
     "BVL": ["bvl", "bolsa de valores de lima", "lima stock exchange"],
+    "Cyprus Stock Exchange": ["cyprus stock exchange", "cysx", "cse cyprus", "csecy"],
     "Nasdaq Iceland": ["nasdaq iceland", "ice"],
     "Prague Stock Exchange": ["pse prague", "prague stock exchange"],
     "Budapest Stock Exchange": ["bse budapest", "budapest stock exchange", "bet"],

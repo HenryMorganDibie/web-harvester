@@ -15,6 +15,10 @@ import (
 // TavilyFetcher calls Tavily's native POST /search API. It is intentionally
 // separate from ProviderFetcher so the existing SerpApi-compatible contract
 // and AI Overview follow-up behavior remain unchanged.
+// ProxyInjectedKey is the placeholder value for TAVILY_API_KEY when the network
+// proxy injects the real credential into the Authorization header.
+const ProxyInjectedKey = "proxy-injected"
+
 type TavilyFetcher struct {
 	BaseURL string
 	APIKey  string
@@ -22,7 +26,7 @@ type TavilyFetcher struct {
 }
 
 type tavilySearchRequest struct {
-	APIKey      string `json:"api_key"`
+	APIKey      string `json:"api_key,omitempty"`
 	Query       string `json:"query"`
 	SearchDepth string `json:"search_depth"`
 	MaxResults  int    `json:"max_results"`
@@ -44,6 +48,11 @@ func (f *TavilyFetcher) Fetch(ctx context.Context, req Request) (*Response, erro
 		endpoint = "https://api.tavily.com/search"
 	}
 	payload := tavilySearchRequest{APIKey: f.APIKey, Query: req.Query, SearchDepth: "basic", MaxResults: 10, Topic: "general"}
+	// A key supplied by a credential-injecting proxy is a placeholder: sending it in
+	// the body would override the real key the proxy puts in the header.
+	if f.APIKey == ProxyInjectedKey {
+		payload.APIKey = ""
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("tavily fetcher: encode request: %w", err)
@@ -61,6 +70,7 @@ func (f *TavilyFetcher) Fetch(ctx context.Context, req Request) (*Response, erro
 		return nil, fmt.Errorf("tavily fetcher: build request: %w", err)
 	}
 	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+f.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(httpReq)
 	if err != nil {

@@ -26,6 +26,7 @@ class Config:
     model: str = "claude-sonnet-5-6"
     searches_per_company: int = 1
     verify_parents: bool = True
+    pages_per_company: int = 2          # pages fetched with cmd/crawl per company (0 disables)
 
 
 def _atomic_write(path: Path, payload: dict) -> None:
@@ -131,8 +132,8 @@ def verify_parent(rec: Record, wiki) -> Record:
 
 
 class Pipeline:
-    def __init__(self, cfg: Config, extractor, search, wiki, work_dir: Path, log=print):
-        self.cfg, self.extractor, self.search, self.wiki = cfg, extractor, search, wiki
+    def __init__(self, cfg: Config, extractor, search, wiki, work_dir: Path, log=print, crawler=None):
+        self.cfg, self.extractor, self.search, self.wiki, self.crawler = cfg, extractor, search, wiki, crawler
         self.work = Path(work_dir)
         self.log = log
         self._lock = threading.Lock()
@@ -161,9 +162,49 @@ class Pipeline:
                 self.log(f"  search error for {company.name!r}: {exc}")
         return ev
 
+    @staticmethod
+    def _queries(company: Company) -> str:
+        hint = " ".join(v for k, v in company.context.items() if re.search(r"country|city", k, re.I))
+        return f'"{company.name}" {hint} parent company owner subsidiary stock exchange ticker'.replace("  ", " ").strip()
+
+    def gather_batch(self, batch: list[Company]) -> dict[int, Evidence]:
+        """Batch-level evidence through the Go tools: one harvester run, one crawl run."""
+        evidence = {c.row: Evidence() for c in batch}
+        if self.wiki is not None:
+            for c in batch:
+                try:
+                    evidence[c.row].wikidata = self.wiki.lookup(c.name)
+                except Exception as exc:
+                    self.log(f"  wikidata error for {c.name!r}: {exc}")
+        queries = {c.row: self._queries(c) for c in batch}
+        found = self.search.search_many(list(queries.values()))
+        for c in batch:
+            evidence[c.row].snippets = list(found.get(queries[c.row], []))
+        if self.crawler is not None and self.cfg.pages_per_company > 0:
+            wanted: dict[int, list[str]] = {}
+            for c in batch:
+                site = next((v for k, v in c.context.items() if re.search(r"website|url|domain", k, re.I)), "")
+                urls = [u if u.startswith("http") else "https://" + u for u in [site] if u]
+                urls += [s["url"] for s in evidence[c.row].snippets]
+                wanted[c.row] = list(dict.fromkeys(urls))[: self.cfg.pages_per_company]
+            pages = self.crawler.fetch_many([u for urls in wanted.values() for u in urls])
+            for row, urls in wanted.items():
+                known = {s["url"] for s in evidence[row].snippets}
+                for u in urls:
+                    if u in pages and u not in known:
+                        evidence[row].snippets.append({"title": pages[u]["title"], "url": u, "content": pages[u]["content"]})
+                    elif u in pages:  # replace the short search snippet with the fuller crawled excerpt
+                        for s in evidence[row].snippets:
+                            if s["url"] == u:
+                                s["content"] = pages[u]["content"]
+        return evidence
+
     # -- one batch --------------------------------------------------------- #
     def process_batch(self, index: int, batch: list[Company]) -> dict:
-        evidence = {c.row: self.gather(c) for c in batch}
+        if hasattr(self.search, "search_many"):
+            evidence = self.gather_batch(batch)
+        else:
+            evidence = {c.row: self.gather(c) for c in batch}
         items = [(c.row, c.name, c.context, evidence[c.row]) for c in batch]
         raw = self.extractor.extract(items)
         missing = [it for it in items if it[0] not in raw]

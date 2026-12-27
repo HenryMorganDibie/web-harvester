@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from .pipeline import Config, Pipeline
+from .harvester_engine import HarvesterCrawler, HarvesterSearch
 from .providers import AnthropicExtractor, NoSearch, TavilySearch, WikidataProvider
 from .xlsx_io import read_input, write_output
 
@@ -57,17 +58,45 @@ def cmd_run(args) -> int:
     if not key:
         raise SystemExit("ANTHROPIC_API_KEY is required for `run` (use `export` to rebuild from checkpoints).")
     tavily_key = os.environ.get("TAVILY_API_KEY")
-    search = TavilySearch(tavily_key) if tavily_key else NoSearch()
+    crawler = None
+    if args.engine == "harvester" and tavily_key:
+        search, crawler = HarvesterSearch(), HarvesterCrawler()   # this repo's Go tools
+        cfg.pages_per_company = args.pages
+    else:
+        search = TavilySearch(tavily_key) if tavily_key else NoSearch()
     if not tavily_key:
         print("warning: TAVILY_API_KEY not set; using Wikidata + model knowledge only (lower coverage)", file=sys.stderr)
     wiki = None if args.no_wikidata else WikidataProvider()
     pipe = Pipeline(cfg, AnthropicExtractor(key, args.model, args.parent_level), search, wiki, work,
-                    log=lambda m: print(m, flush=True))
+                    log=lambda m: print(m, flush=True), crawler=crawler)
     pipe.prepare(inp, force=args.force)
     results = pipe.run(sheet.companies, limit=args.limit)
     summary = write_output(sheet, results, out)
     print(f"wrote {out}: {summary['researched']}/{summary['total']} researched, {summary['flagged']} flagged for review")
     print(f"model usage: {pipe.extractor.usage}")
+    return 0
+
+
+def cmd_evidence(args) -> int:
+    """Gather evidence with the Go tools only (no model key needed) and save it per batch for review."""
+    import json
+    inp, out, work = _paths(args)
+    sheet = read_input(inp, args.sheet, args.name_column)
+    if not os.environ.get("TAVILY_API_KEY"):
+        raise SystemExit("TAVILY_API_KEY is required (use TAVILY_API_KEY=proxy-injected behind a credential-injecting proxy).")
+    cfg = Config(batch_size=args.batch_size, pages_per_company=args.pages)
+    pipe = Pipeline(cfg, None, HarvesterSearch(), None if args.no_wikidata else WikidataProvider(), work,
+                    log=lambda m: print(m, flush=True), crawler=HarvesterCrawler())
+    work.mkdir(parents=True, exist_ok=True)
+    companies = sheet.companies[: args.limit] if args.limit else sheet.companies
+    for i in range(0, len(companies), args.batch_size):
+        batch = companies[i:i + args.batch_size]
+        ev = pipe.gather_batch(batch)
+        dump = {str(c.row): {"company": c.name, "context": c.context, "wikidata": ev[c.row].wikidata,
+                             "snippets": ev[c.row].snippets} for c in batch}
+        path = work / f"evidence_{i // args.batch_size + 1:04d}.json"
+        path.write_text(json.dumps(dump, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"evidence batch {i // args.batch_size + 1}: {len(batch)} companies -> {path}")
     return 0
 
 
@@ -86,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="research every company, checkpointing each batch")
     _add_common(run)
     run.add_argument("--workers", type=int, default=4, help="parallel batches (default 4)")
+    run.add_argument("--engine", choices=("harvester", "python"), default="harvester",
+                     help="harvester = this repo's cmd/harvester + cmd/crawl (default); python = direct Tavily client")
+    run.add_argument("--pages", type=int, default=2, help="pages fetched per company with cmd/crawl (0 = none)")
     run.add_argument("--searches", type=int, default=1, choices=(1, 2), help="web searches per company")
     run.add_argument("--limit", type=int, help="only the first N companies (for sampling)")
     run.add_argument("--no-wikidata", action="store_true")
@@ -95,6 +127,12 @@ def main(argv: list[str] | None = None) -> int:
     est = sub.add_parser("estimate", help="dry run: detect columns and estimate calls/tokens")
     _add_common(est)
     est.set_defaults(fn=cmd_estimate)
+    evi = sub.add_parser("evidence", help="gather evidence with cmd/harvester + cmd/crawl, no model key needed")
+    _add_common(evi)
+    evi.add_argument("--pages", type=int, default=2)
+    evi.add_argument("--limit", type=int)
+    evi.add_argument("--no-wikidata", action="store_true")
+    evi.set_defaults(fn=cmd_evidence)
     exp = sub.add_parser("export", help="rebuild the workbook from existing checkpoints")
     _add_common(exp)
     exp.set_defaults(fn=cmd_export)
