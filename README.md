@@ -67,8 +67,10 @@ proxies, no network access required.
   engineering targets, not a claim that live third-party acquisition has
   already been validated at those volumes. See [Load testing](#load-testing)
   for measured orchestration results and their limits.
-- **Production history**: none yet — this is a new build. See
-  [CAPABILITIES.md](CAPABILITIES.md) for the direct, no-spin answer to that
+- **Production history**: the crawler (`cmd/crawl`) runs on recurring schedules for
+  the live Deal Intelligence app (see [Production use](#production-use-deal-intelligence));
+  there is no sustained Google SERP volume yet, and this repository holds no run
+  counts. See [CAPABILITIES.md](CAPABILITIES.md) for the direct, no-spin answer to that
   question and the other four this project needs to answer.
 - **Limitations**: documented in full, not glossed over — see
   [Honest limitations](#honest-limitations).
@@ -300,8 +302,10 @@ What is verified: the crawler, extraction, robots.txt handling and the
 `pages` table are tested against local sites and real PostgreSQL, and
 `render: auto` against real Chromium (`internal/crawl`, `internal/extract`,
 `internal/robots`, `internal/store`). It has not been run against third-party
-sites at volume, and how a given site responds (rate limits, bot
-protection) is only known by measuring it at a low rate first.
+sites at volume in this repository's own tests. It does run on schedules for
+Deal Intelligence (see [Production use](#production-use-deal-intelligence)), and
+how a given site responds (rate limits, bot protection) is only known by
+measuring it at a low rate first.
 
 ## Architecture
 

@@ -22,7 +22,9 @@ The same stack also runs a general-purpose crawler for any website
 generic page data plus per-site CSS-selector extraction, HTTP or headless
 Chromium, robots.txt obeyed by default, bot-protection pages classified and
 never interacted with. Tested against local sites, real PostgreSQL and real
-Chromium; not yet run against third-party sites at volume.
+Chromium. In production it runs on schedules for the live Deal Intelligence app
+(README "Production use"); it has not been run against third-party sites at
+sustained high volume.
 
 ## Do you have a Google SERP / AI Overviews solution? Direct from Google, or third-party?
 
@@ -99,8 +101,10 @@ the run made no production database writes. Incremental yield can be measured in
 
 ## What sustained daily volume have you handled, particularly for Google, and over what period?
 
-**Honestly: none yet, in production.** This is a new build, not an existing
-operation with a track record. What exists instead:
+**Honestly: no sustained Google volume yet.** The general crawler (`cmd/crawl`) does run
+on recurring schedules for the live Deal Intelligence app (README "Production use"),
+but no run counts are recorded in this repository, and the Google SERP path has no
+production track record. What exists instead:
 
 - **Offline orchestration benchmark** (measures this codebase's own
   queue/worker/proxy/rate-limit/parse pipeline, mock fetcher, zero network):
@@ -114,9 +118,11 @@ operation with a track record. What exists instead:
   dropped. Full numbers and methodology in
   [README "Load testing"](README.md#load-testing) — reproducible via
   `go run ./cmd/loadtest -duration 90m -sample-interval 2m -concurrency 200`.
-- **Production history**: none to report. Once this runs against real
-  traffic (via the provider path), this section gets updated with actual
-  dates, actual daily volume, and actual success rates — not before.
+- **Production history**: `cmd/crawl` runs hourly (election-news articles) and every
+  three hours (company websites) inside the live Deal Intelligence app. There is
+  no production history for Google SERP or the provider search path, and no
+  daily-volume or success-rate figures are recorded here; this section gets those
+  numbers only when they exist.
 
 ## Could you deploy and maintain the solution on your servers, rather than Apify or an external hosted API?
 
