@@ -128,7 +128,7 @@ Proxy-provider benchmarks are evaluated and reported separately. They measure pr
 ## Third-party deal-discovery integration pilot
 
 On 22 October 2026, Web Harvester completed a successful third-party
-integration run for [Deal Intelligence](https://deal-intelligence-app.vercel.app).
+integration run for [Deal Intelligence](https://deal-intelligence.app).
 The workflow passed its offline regression tests, validated its configuration,
 ran external search, fetched source pages through the configured acquisition
 path, compared the results with the live canonical dataset, and uploaded a
